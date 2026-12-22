@@ -6,21 +6,75 @@ float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix
 float fbm(vec2 p){ return (vn(p)+.5*vn(p*2.03+7.1)+.25*vn(p*4.1+3.7))/1.5; }
 `;
 const VS = `out vec3 vV; out vec3 vW; out float vD;`;
-export const gmat = (vsHead, vsBody, fsHead, fsBody, uniforms = {}) => new THREE.ShaderMaterial({
-  glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms,
-  vertexShader: `precision highp float; ${VS} ${vsHead} void main(){ vec3 P = position; ${vsBody} vec4 w = modelMatrix*vec4(P,1.); vW = w.xyz; vec4 v = viewMatrix*w; vV = v.xyz; vD = -v.z; gl_Position = projectionMatrix*v; }`,
-  // ink = (blue 0..1 through three steps, vermilion, ochre, grey-pink); id, band = what the carver sees as separate shapes; w = outline px, bw = inner line px; brk = may break out of the frame
-  fragmentShader: `precision highp float; in vec3 vV; in vec3 vW; in float vD; layout(location=0) out vec4 oInk; layout(location=1) out vec4 oId; layout(location=2) out vec4 oN; ${GN} ${fsHead}
+export const gmat = (vsHead, vsBody, fsHead, fsBody, uniforms = {}) =>
+  new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    side: THREE.DoubleSide,
+    uniforms,
+    vertexShader: `precision highp float; ${VS} ${vsHead} void main(){ vec3 P = position; ${vsBody} vec4 w = modelMatrix*vec4(P,1.); vW = w.xyz; vec4 v = viewMatrix*w; vV = v.xyz; vD = -v.z; gl_Position = projectionMatrix*v; }`,
+    // ink = (blue 0..1 through three steps, vermilion, ochre, grey-pink); id, band = what the carver sees as separate shapes; w = outline px, bw = inner line px; brk = may break out of the frame
+    fragmentShader: `precision highp float; in vec3 vV; in vec3 vW; in float vD; layout(location=0) out vec4 oInk; layout(location=1) out vec4 oId; layout(location=2) out vec4 oN; ${GN} ${fsHead}
   void main(){ vec4 ink = vec4(0.); float id = 1., band = 0., w = 2., bw = 1.5, brk = 0.; ${fsBody}
-    vec3 n = normalize(cross(dFdx(vV), dFdy(vV))); if (dot(n, vV) > 0.) n = -n; bw *= mix(.2, 1., smoothstep(.04, .32, abs(dot(n, normalize(vV))))); oInk = ink; oId = vec4(id, band, vD, w); oN = vec4(n.xy, bw, brk); }` });
+    vec3 n = normalize(cross(dFdx(vV), dFdy(vV))); if (dot(n, vV) > 0.) n = -n; bw *= mix(.2, 1., smoothstep(.04, .32, abs(dot(n, normalize(vV))))); oInk = ink; oId = vec4(id, band, vD, w); oN = vec4(n.xy, bw, brk); }`,
+  });
 export function makePrint(A, cam) {
-  const { W, H } = A, rt = new THREE.WebGLRenderTarget(W, H, { count: 3, type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+  const { W, H } = A,
+    rt = new THREE.WebGLRenderTarget(W, H, {
+      count: 3,
+      type: THREE.FloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthBuffer: true,
+    });
   // washi: long fibres drawn once
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d'); x.fillStyle = 'rgb(128,128,128)'; x.fillRect(0, 0, W, H); let s = 7; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 5200; i++) { const big = i % 26 === 0, l = big ? 60 + R() * 170 : 14 + R() * 60, a = R() * 6.283, px = R() * W, py = R() * H, b = (R() - .5) * 1.7; x.strokeStyle = R() < .55 ? `rgba(255,255,255,${big ? .30 : .16})` : `rgba(40,30,10,${big ? .20 : .10})`; x.lineWidth = big ? 1.1 + R() * 1.1 : .5 + R() * .7; x.beginPath(); x.moveTo(px, py); x.bezierCurveTo(px + Math.cos(a) * l * .33, py + Math.sin(a) * l * .33, px + Math.cos(a + b) * l * .66, py + Math.sin(a + b) * l * .66, px + Math.cos(a + b * .6) * l, py + Math.sin(a + b * .6) * l); x.stroke(); }
-  const fib = new THREE.CanvasTexture(cv); fib.colorSpace = THREE.NoColorSpace; fib.generateMipmaps = false; fib.minFilter = THREE.LinearFilter;
-  const U = { tI: { value: rt.textures[0] }, tD: { value: rt.textures[1] }, tN: { value: rt.textures[2] }, fib: { value: fib }, rot: { value: 0 }, step3: { value: 0 }, tan: { value: new THREE.Vector2() }, frameA: { value: 1 }, jit: { value: new THREE.Vector2() }, dbg: { value: 0 } };
-  const mat = A.mk(`uniform sampler2D tI, tD, tN, fib; uniform float rot, step3, frameA, dbg; uniform vec2 tan, jit; ${GN}
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const x = cv.getContext('2d');
+  x.fillStyle = 'rgb(128,128,128)';
+  x.fillRect(0, 0, W, H);
+  let s = 7;
+  const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 5200; i++) {
+    const big = i % 26 === 0,
+      l = big ? 60 + R() * 170 : 14 + R() * 60,
+      a = R() * 6.283,
+      px = R() * W,
+      py = R() * H,
+      b = (R() - 0.5) * 1.7;
+    x.strokeStyle = R() < 0.55 ? `rgba(255,255,255,${big ? 0.3 : 0.16})` : `rgba(40,30,10,${big ? 0.2 : 0.1})`;
+    x.lineWidth = big ? 1.1 + R() * 1.1 : 0.5 + R() * 0.7;
+    x.beginPath();
+    x.moveTo(px, py);
+    x.bezierCurveTo(
+      px + Math.cos(a) * l * 0.33,
+      py + Math.sin(a) * l * 0.33,
+      px + Math.cos(a + b) * l * 0.66,
+      py + Math.sin(a + b) * l * 0.66,
+      px + Math.cos(a + b * 0.6) * l,
+      py + Math.sin(a + b * 0.6) * l,
+    );
+    x.stroke();
+  }
+  const fib = new THREE.CanvasTexture(cv);
+  fib.colorSpace = THREE.NoColorSpace;
+  fib.generateMipmaps = false;
+  fib.minFilter = THREE.LinearFilter;
+  const U = {
+    tI: { value: rt.textures[0] },
+    tD: { value: rt.textures[1] },
+    tN: { value: rt.textures[2] },
+    fib: { value: fib },
+    rot: { value: 0 },
+    step3: { value: 0 },
+    tan: { value: new THREE.Vector2() },
+    frameA: { value: 1 },
+    jit: { value: new THREE.Vector2() },
+    dbg: { value: 0 },
+  };
+  const mat = A.mk(
+    `uniform sampler2D tI, tD, tN, fib; uniform float rot, step3, frameA, dbg; uniform vec2 tan, jit; ${GN}
     const vec2 R = vec2(${W}., ${H}.);
     vec3 S(float r, float g, float b){ vec3 c = vec3(r,g,b)/255.; return pow((c+.055)/1.055, vec3(2.4)); }
     vec3 blue(float d){ vec3 a = vec3(1.), l = S(163.,190.,194.)/S(240.,228.,203.), m = S(62.,110.,148.)/S(240.,228.,203.), k = S(20.,46.,88.)/S(240.,228.,203.); d *= 3.; return d < 1. ? mix(a, l, d) : d < 2. ? mix(l, m, d-1.) : mix(m, k, min(d-2., 1.)); }
@@ -56,6 +110,22 @@ export function makePrint(A, cam) {
       if (dbg < .5) { vec3 bare = paper*1.015; float bl = smoothstep(4.2, 3., abs(in1-mg))*frameA; float isLine = line*dry; 
         float brk2 = br; if (brk2 < .5 && lft > .5) { for (int i = 0; i < 8; i++){ float a = float(i)*.785+rot; if (texture2D(tN, kuv+vec2(cos(a),sin(a))*3.4/R).w > .5 && texture2D(tD, kuv+vec2(cos(a),sin(a))*3.4/R).z < D.z) brk2 = max(brk2, line); } }
         col = mix(col, mix(bare, key, bl*(1.-.25*speck)), clamp(max(outside, bl)*(1.-brk2), 0., 1.)); }
-      gl_FragColor = vec4(col, 1.); }`, U);
-  return { U, draw(scene, target, i, N, h, t) { const r = A.renderer; r.setRenderTarget(rt); r.setClearColor(0, 1); r.render(scene, cam); U.rot.value = i * 2.39996 / 3; U.jit.value.set(h[0] - .5, h[1] - .5); U.step3.value = Math.floor(t * 10 + 1e-4); const f = Math.tan(cam.fov * Math.PI / 360); U.tan.value.set(f * W / H, f); A.blit(mat, target); } };
+      gl_FragColor = vec4(col, 1.); }`,
+    U,
+  );
+  return {
+    U,
+    draw(scene, target, i, N, h, t) {
+      const r = A.renderer;
+      r.setRenderTarget(rt);
+      r.setClearColor(0, 1);
+      r.render(scene, cam);
+      U.rot.value = (i * 2.39996) / 3;
+      U.jit.value.set(h[0] - 0.5, h[1] - 0.5);
+      U.step3.value = Math.floor(t * 10 + 1e-4);
+      const f = Math.tan((cam.fov * Math.PI) / 360);
+      U.tan.value.set((f * W) / H, f);
+      A.blit(mat, target);
+    },
+  };
 }

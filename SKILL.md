@@ -19,7 +19,7 @@ Get three things from the request. If one is missing, choose it yourself and say
 
 | Style | Tool | Needs |
 |---|---|---|
-| Folk Art, Living Oil Paint | Canvas 2D or WebGL2 | Node, Chrome, ffmpeg |
+| Folk Art, Living Oil Paint | Canvas 2D and WebGL2 | Node, Chrome, ffmpeg (any graphics chip) |
 | Living Woodblock, Light Painting | three.js | Node, Chrome, ffmpeg, a GPU |
 | Clockwork Macro, Claymation, Tiny World, Pop-Up Book, Blown Glass, Knitted World | Blender (Cycles) | Blender, ffmpeg, a GPU |
 
@@ -34,13 +34,13 @@ cp -r <this skill's folder>/kit my-film
 cd my-film && npm install            # browser styles only
 ```
 
-`kit/scenes/` has two starters (`start2d`, `start3d`) and four finished films (`woodblock`, `light_painting`, `folk_art`, `oil_paint`). Read the finished film of your style for technique. Build your own film in a new folder. Do not hand the user a recoloured copy of an example.
+`kit/scenes/` has two starters (`start2d`, `start3d`) and four finished films (`woodblock`, `light_painting`, `folk_art`, `oil_paint`). Read the finished film of your style for technique. Build your own film in a new folder. You may copy tools from an example (brush functions, shaders, the paper finish) and change them; in `folk_art/kit.js` cut out the parts that read the bird film's own times. Draw your own hero, layout and story: the user must not get a recoloured copy of an example.
 
 `kit/blender/` has a starter scene and the frame renderer. Read `references/blender.md` before you write any Blender code.
 
 ## 3. Write the storyboard first
 
-Six lines with times, saved as `STORYBOARD.md` in the scene folder. For five seconds:
+Five lines with times, saved as `STORYBOARD.md` in the scene folder. For five seconds:
 
 1. 0.0-0.5: the first frame is already beautiful and already moving.
 2. 0.5-3.0: the main action, with one clear turn.
@@ -62,6 +62,7 @@ Six lines with times, saved as `STORYBOARD.md` in the scene folder. For five sec
 **Picture.**
 - The hero fills 40-70 % of the frame height and reads as a silhouette at phone size.
 - Keep important shapes at least 60 px inside the frame, in every frame, unless the crop is on purpose.
+- A wide hero (a fish, a car, a horse) looks small in a tall frame. Stand it up, let it move diagonally or bend it into an S, or fill the space above and below with a frame, plants or sky that belong to the story.
 - Use the whole tall frame. Watch for an empty top third or an empty bottom quarter.
 - Every object has detail at three scales: shape, parts, surface. No bare spheres and boxes, no default plastic.
 - Light tells the story: a warm or coloured key, a dimmer fill, a rim, real contact shadows.
@@ -73,7 +74,7 @@ Six lines with times, saved as `STORYBOARD.md` in the scene folder. For five sec
 
 Do at least **three** rounds. Do more while the film still improves.
 
-1. Render a contact sheet: `node render.mjs <scene> --sheet=0,0.5,1.2,2,3,4,4.9 --q=.3`
+1. Render a contact sheet: `node render.mjs <scene> --sheet=0,0.5,1.2,2,3,4,4.9 --q=.3`. It is saved as `out/<scene>/sheet.jpg`. `--q` speeds up three.js scenes; the 2D ones ignore it and are fast anyway.
 2. **Open the image and look at it.** Also open two frames at full size.
 3. Write down the **three weakest things**. Be specific and harsh: "the screws look like plastic", "the top third is empty", "I cannot tell that it is a fox".
 4. Fix those three. If the same part is weak twice, rebuild it another way instead of tuning numbers.
@@ -87,7 +88,7 @@ These are real notes from the Clockwork Macro film:
 
 It took eight rounds.
 
-Then check the **motion**, because a contact sheet hides it. Render every third frame around the fastest moment and look for pops, parts that jump, parts that pass through each other, and single frames that flash white.
+Then check the **motion**, because a contact sheet hides it. Render every frame around the fastest moment (`--sheet=1.2-1.7`) and every third frame of the rest (`--sheet=0-2.5/3`, then `2.5-5/3`), and look for pops, parts that jump, parts that pass through each other, and single frames that flash white.
 
 ## 6. Render and check the file
 
@@ -96,16 +97,23 @@ node render.mjs <scene> --video                 # -> out/<scene>.mp4
 node render.mjs <scene> --video --dur=8         # another length in seconds
 ```
 
-For Blender see `references/blender.md`. Time one full-quality frame first, multiply, and tell the user how long the whole film will take. If a run stops, continue it with `--resume`; after you change the scene, never use `--resume`, because it keeps old frames.
+If your commands have a time limit, render in parts and join them at the end. Joining alone can take a minute:
+
+```bash
+node render.mjs <scene> --video --from=0 --to=75 --noenc
+node render.mjs <scene> --video --from=75 --to=150 --noenc
+node render.mjs <scene> --video --resume
+```
+
+For Blender see `references/blender.md`. Time one full-quality frame first, multiply, and tell the user how long the whole film will take. If a run stops, continue it with `--resume`. `--resume` keeps every frame that exists, so after you change the scene render all parts again first.
 
 Then check the finished mp4, not the frames you meant to put in it:
 
 ```bash
 ffprobe -v error -show_entries stream=width,height,nb_frames -show_entries format=duration -of csv=p=0 out/<scene>.mp4
-ffmpeg -v error -y -i out/<scene>.mp4 -vf "fps=3,scale=216:-1,tile=8x2" -frames:v 1 out/<scene>_check.jpg
 ```
 
-Open the check image. Look at the first and last frames.
+Open `out/<scene>_check.jpg`. The renderer makes it from the finished film: 18 frames, with the first and the last one.
 
 ## 7. Sound, if the user wants it
 

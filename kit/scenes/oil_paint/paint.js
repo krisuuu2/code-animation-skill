@@ -1,6 +1,8 @@
 // The brush: every stroke is an instanced ribbon through 4 points; colour and paint height are laid "over" what is already there,
 // then a raking light shades the relief. One stroke = 20 floats: p0 p1 | p2 p3 | rgb load | rgb2 seed | width grow taper mask
-export const SS = 2, W = 1080, H = 1920;
+export const SS = 2,
+  W = 1080,
+  H = 1920;
 const VS = `#version 300 es
 layout(location=0) in vec4 A; layout(location=1) in vec4 B; layout(location=2) in vec4 C; layout(location=3) in vec4 D; layout(location=4) in vec4 E;
 uniform float N; out vec2 q; flat out vec4 c1; flat out vec4 c2; flat out vec4 e; flat out float asp; out vec2 scr;
@@ -46,23 +48,136 @@ const OUT = `#version 300 es
 precision highp float; in vec2 uv; uniform sampler2D col; out vec4 o; void main(){ o=texture(col,uv); }`;
 
 export function painter(canvas, rand) {
-  const g = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: false }); if (!g.getExtension('EXT_color_buffer_float')) throw Error('float targets missing');
-  const prog = (v, f) => { const p = g.createProgram(); for (const [t, s] of [[g.VERTEX_SHADER, v], [g.FRAGMENT_SHADER, f]]) { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw Error(g.getShaderInfoLog(o)); g.attachShader(p, o); } g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) throw Error(g.getProgramInfoLog(p)); return p; };
-  const tex = (w, h, i, f, t, d, fl, wr = g.CLAMP_TO_EDGE) => { const x = g.createTexture(); g.bindTexture(g.TEXTURE_2D, x); g.texImage2D(g.TEXTURE_2D, 0, i, w, h, 0, f, t, d); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, fl); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, wr); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, wr); return x; };
+  const g = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: false });
+  if (!g.getExtension('EXT_color_buffer_float')) throw Error('float targets missing');
+  const prog = (v, f) => {
+    const p = g.createProgram();
+    for (const [t, s] of [
+      [g.VERTEX_SHADER, v],
+      [g.FRAGMENT_SHADER, f],
+    ]) {
+      const o = g.createShader(t);
+      g.shaderSource(o, s);
+      g.compileShader(o);
+      if (!g.getShaderParameter(o, g.COMPILE_STATUS)) throw Error(g.getShaderInfoLog(o));
+      g.attachShader(p, o);
+    }
+    g.linkProgram(p);
+    if (!g.getProgramParameter(p, g.LINK_STATUS)) throw Error(g.getProgramInfoLog(p));
+    return p;
+  };
+  const tex = (w, h, i, f, t, d, fl, wr = g.CLAMP_TO_EDGE) => {
+    const x = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D, x);
+    g.texImage2D(g.TEXTURE_2D, 0, i, w, h, 0, f, t, d);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, fl);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, wr);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, wr);
+    return x;
+  };
   // tileable value noise, 3 channels, stretched to the full 0..1 range
-  const NS = 512, nd = new Uint8Array(NS * NS * 4); for (let c = 0; c < 3; c++) { const o = [16, 32, 64, 128].map((n, i) => ({ n, a: [.4, .3, .2, .1][i], v: Float32Array.from({ length: n * n }, rand) })), v = new Float32Array(NS * NS); let lo = 9, hi = -9;
-    for (let y = 0; y < NS; y++) for (let x = 0; x < NS; x++) { let s = 0; for (const { n, a, v: G } of o) { const fx = x / NS * n, fy = y / NS * n, i = fx | 0, j = fy | 0, u = fx - i, w = fy - j, U = u * u * (3 - 2 * u), V = w * w * (3 - 2 * w), i1 = (i + 1) % n, j1 = (j + 1) % n; s += a * ((G[j * n + i] * (1 - U) + G[j * n + i1] * U) * (1 - V) + (G[j1 * n + i] * (1 - U) + G[j1 * n + i1] * U) * V); } v[y * NS + x] = s; if (s < lo) lo = s; if (s > hi) hi = s; }
-    const m = (lo + hi) / 2, r = (hi - lo) * .36; for (let i = 0; i < v.length; i++) nd[i * 4 + c] = Math.max(0, Math.min(255, ((v[i] - m) / r * .5 + .5) * 255)); }
-  const noise = tex(NS, NS, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, nd, g.LINEAR_MIPMAP_LINEAR, g.REPEAT); g.generateMipmap(g.TEXTURE_2D);
-  const col = tex(W * SS, H * SS, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null, g.LINEAR), hgt = tex(W * SS, H * SS, g.RGBA16F, g.RGBA, g.HALF_FLOAT, null, g.LINEAR), lit = tex(W * SS, H * SS, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null, g.LINEAR), mask = tex(1, 1, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4), g.LINEAR);
-  const fbo = (...t) => { const f = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, f); t.forEach((x, i) => g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0 + i, g.TEXTURE_2D, x, 0)); g.drawBuffers(t.map((_, i) => g.COLOR_ATTACHMENT0 + i)); return f; }, F1 = fbo(col, hgt), F2 = fbo(lit);
-  const P = { s: prog(VS, FS), bg: prog(QV, BG), lit: prog(QV, LIT), out: prog(QV, OUT) }, SEG = 14, vao = g.createVertexArray(), empty = g.createVertexArray(), buf = g.createBuffer(); g.bindVertexArray(vao); g.bindBuffer(g.ARRAY_BUFFER, buf); for (let i = 0; i < 5; i++) { g.enableVertexAttribArray(i); g.vertexAttribDivisor(i, 1); }
-  const use = (p, t) => { g.useProgram(p); Object.entries(t).forEach(([n, x], i) => { g.activeTexture(g.TEXTURE0 + i); g.bindTexture(g.TEXTURE_2D, x); g.uniform1i(g.getUniformLocation(p, n), i); }); }, quad = () => { g.bindVertexArray(empty); g.drawArrays(g.TRIANGLES, 0, 3); };
-  return { g, draw(data, n, maskCanvas) {
-    g.bindTexture(g.TEXTURE_2D, mask); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, maskCanvas);
-    g.bindFramebuffer(g.FRAMEBUFFER, F1); g.viewport(0, 0, W * SS, H * SS); g.disable(g.BLEND); use(P.bg, { noise }); quad();
-    g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); use(P.s, { noise, mask }); g.uniform1f(g.getUniformLocation(P.s, 'N'), SEG); g.bindVertexArray(vao); g.bindBuffer(g.ARRAY_BUFFER, buf); g.bufferData(g.ARRAY_BUFFER, data.subarray(0, n * 20), g.STREAM_DRAW);
-    for (let i = 0; i < n; i += 4000) { for (let k = 0; k < 5; k++) g.vertexAttribPointer(k, 4, g.FLOAT, false, 80, i * 80 + k * 16); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, (SEG + 1) * 2, Math.min(4000, n - i)); g.flush(); }
-    g.disable(g.BLEND); g.bindFramebuffer(g.FRAMEBUFFER, F2); use(P.lit, { col, hgt }); quad();
-    g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, W, H); use(P.out, { col: lit }); quad(); g.finish(); if (g.getError()) throw Error('gl error'); } };
+  const NS = 512,
+    nd = new Uint8Array(NS * NS * 4);
+  for (let c = 0; c < 3; c++) {
+    const o = [16, 32, 64, 128].map((n, i) => ({ n, a: [0.4, 0.3, 0.2, 0.1][i], v: Float32Array.from({ length: n * n }, rand) })),
+      v = new Float32Array(NS * NS);
+    let lo = 9,
+      hi = -9;
+    for (let y = 0; y < NS; y++)
+      for (let x = 0; x < NS; x++) {
+        let s = 0;
+        for (const { n, a, v: G } of o) {
+          const fx = (x / NS) * n,
+            fy = (y / NS) * n,
+            i = fx | 0,
+            j = fy | 0,
+            u = fx - i,
+            w = fy - j,
+            U = u * u * (3 - 2 * u),
+            V = w * w * (3 - 2 * w),
+            i1 = (i + 1) % n,
+            j1 = (j + 1) % n;
+          s += a * ((G[j * n + i] * (1 - U) + G[j * n + i1] * U) * (1 - V) + (G[j1 * n + i] * (1 - U) + G[j1 * n + i1] * U) * V);
+        }
+        v[y * NS + x] = s;
+        if (s < lo) lo = s;
+        if (s > hi) hi = s;
+      }
+    const m = (lo + hi) / 2,
+      r = (hi - lo) * 0.36;
+    for (let i = 0; i < v.length; i++) nd[i * 4 + c] = Math.max(0, Math.min(255, (((v[i] - m) / r) * 0.5 + 0.5) * 255));
+  }
+  const noise = tex(NS, NS, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, nd, g.LINEAR_MIPMAP_LINEAR, g.REPEAT);
+  g.generateMipmap(g.TEXTURE_2D);
+  const col = tex(W * SS, H * SS, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null, g.LINEAR),
+    hgt = tex(W * SS, H * SS, g.RGBA16F, g.RGBA, g.HALF_FLOAT, null, g.LINEAR),
+    lit = tex(W * SS, H * SS, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, null, g.LINEAR),
+    mask = tex(1, 1, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4), g.LINEAR);
+  const fbo = (...t) => {
+      const f = g.createFramebuffer();
+      g.bindFramebuffer(g.FRAMEBUFFER, f);
+      t.forEach((x, i) => g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0 + i, g.TEXTURE_2D, x, 0));
+      g.drawBuffers(t.map((_, i) => g.COLOR_ATTACHMENT0 + i));
+      return f;
+    },
+    F1 = fbo(col, hgt),
+    F2 = fbo(lit);
+  const P = { s: prog(VS, FS), bg: prog(QV, BG), lit: prog(QV, LIT), out: prog(QV, OUT) },
+    SEG = 14,
+    vao = g.createVertexArray(),
+    empty = g.createVertexArray(),
+    buf = g.createBuffer();
+  g.bindVertexArray(vao);
+  g.bindBuffer(g.ARRAY_BUFFER, buf);
+  for (let i = 0; i < 5; i++) {
+    g.enableVertexAttribArray(i);
+    g.vertexAttribDivisor(i, 1);
+  }
+  const use = (p, t) => {
+      g.useProgram(p);
+      Object.entries(t).forEach(([n, x], i) => {
+        g.activeTexture(g.TEXTURE0 + i);
+        g.bindTexture(g.TEXTURE_2D, x);
+        g.uniform1i(g.getUniformLocation(p, n), i);
+      });
+    },
+    quad = () => {
+      g.bindVertexArray(empty);
+      g.drawArrays(g.TRIANGLES, 0, 3);
+    };
+  return {
+    g,
+    draw(data, n, maskCanvas) {
+      g.bindTexture(g.TEXTURE_2D, mask);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, maskCanvas);
+      g.bindFramebuffer(g.FRAMEBUFFER, F1);
+      g.viewport(0, 0, W * SS, H * SS);
+      g.disable(g.BLEND);
+      use(P.bg, { noise });
+      quad();
+      g.enable(g.BLEND);
+      g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+      use(P.s, { noise, mask });
+      g.uniform1f(g.getUniformLocation(P.s, 'N'), SEG);
+      g.bindVertexArray(vao);
+      g.bindBuffer(g.ARRAY_BUFFER, buf);
+      g.bufferData(g.ARRAY_BUFFER, data.subarray(0, n * 20), g.STREAM_DRAW);
+      for (let i = 0; i < n; i += 4000) {
+        for (let k = 0; k < 5; k++) g.vertexAttribPointer(k, 4, g.FLOAT, false, 80, i * 80 + k * 16);
+        g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, (SEG + 1) * 2, Math.min(4000, n - i));
+        g.flush();
+      }
+      g.disable(g.BLEND);
+      g.bindFramebuffer(g.FRAMEBUFFER, F2);
+      use(P.lit, { col, hgt });
+      quad();
+      g.bindFramebuffer(g.FRAMEBUFFER, null);
+      g.viewport(0, 0, W, H);
+      use(P.out, { col: lit });
+      quad();
+      g.finish();
+      if (g.getError()) throw Error('gl error');
+    },
+  };
 }
